@@ -2,9 +2,8 @@
 
 Code, results, and manuscript for:
 
-**"Offset-dominated versus structure-dominated domain shift determines
-whether recalibration or retraining wins: a pre-transfer diagnostic
-validated across geometry, alloy, and machine in laser powder bed fusion"**
+**"When to recalibrate, when to retrain: a pre-transfer diagnostic for
+manufacturing surrogates under domain shift"**
 
 Md Manjurul Ahsan, University of Oklahoma. Submitted to the Journal of
 Manufacturing Systems.
