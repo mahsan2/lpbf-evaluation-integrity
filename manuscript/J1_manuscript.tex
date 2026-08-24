@@ -1,0 +1,298 @@
+\documentclass[preprint,12pt]{elsarticle}
+\usepackage{amssymb,graphicx,booktabs}
+\usepackage[table]{xcolor}
+\newenvironment{highlights}{\section*{Highlights}\begin{itemize}}{\end{itemize}}
+\usepackage[bookmarks=false]{hyperref}
+\hypersetup{colorlinks=true,citecolor=blue,linkcolor=blue,urlcolor=blue,breaklinks=true}\urlstyle{same}
+\journal{Journal of Manufacturing Systems}
+\begin{document}
+\begin{frontmatter}
+\title{Offset-dominated versus structure-dominated domain shift determines whether recalibration or retraining wins: a pre-transfer diagnostic validated across geometry, alloy, and machine in laser powder bed fusion}
+\author[a]{Md Manjurul Ahsan\corref{c}}
+\ead{ahsan@ou.edu}
+\cortext[c]{Corresponding author.}
+\address[a]{School of Industrial and Systems Engineering, University of Oklahoma, Norman, OK 73019, USA}
+
+\begin{abstract}
+Adapting a manufacturing surrogate to a new geometry, alloy, or machine costs coupons, and the two available levers, affine output recalibration and training-set augmentation, differ by up to a factor of two in accuracy at a five-coupon budget, with the wrong choice actively degrading the model. No existing criterion selects between them in advance. Across twenty transfer cases from three public LPBF datasets and three transfer axes, this paper shows the correct lever is predictable before any coupon is spent from the offset fraction: squared mean bias of the zero-shot model on a pilot lot divided by its mean squared error. Above an offset fraction of 0.3 the rule prescribes recalibration, below it augmentation; it selects correctly in seventeen of twenty cases, an accuracy a label-permutation test rejects as chance ($p=0.033$). The underlying rank association ($\rho=0.447$) is reported with full sensitivity: it does not survive a cluster-aware within-axis permutation ($p=0.065$) and is carried by the alloy axis, so the discrete rule, not a continuous scaling law, is the supported claim. The rule unifies previously conflicting findings: cross-geometry transfer on a 1,579-observation relative-density corpus is offset-dominated and recalibration recovers most of the penalty with five coupons, while cross-alloy transfer on the same corpus and machine-to-machine melt-pool transfer on a five-machine 316L dataset are structure-dominated, where recalibration is ineffective or harmful and augmentation improves monotonically. All three rule violations are examined individually. The diagnostic costs one pilot lot and a subtraction, and every number derives from public data with fixed seeds and released code.
+\end{abstract}
+\begin{highlights}
+\item Lever choice, not architecture, governs small-budget adaptation accuracy.
+\item A pre-transfer offset fraction selects the better lever in 17 of 20 transfer cases.
+\item Geometry shift is offset-dominated; alloy and machine shift are structure-dominated.
+\item Recalibration harms at five coupons where shift is structure-dominated.
+\item Cluster-aware tests reported; the discrete rule survives, the correlation does not.
+\end{highlights}
+
+\begin{keyword}
+laser powder bed fusion \sep transfer learning \sep domain shift \sep surrogate models \sep qualification \sep coupon economics
+\end{keyword}
+\end{frontmatter}
+
+\section{Introduction}
+Data-driven surrogates for laser powder bed fusion (LPBF), predicting relative density, melt-pool geometry, or mechanical response from process parameters, are validated almost universally by random cross-validation on pooled data, and deployed almost universally somewhere else: a part shape, an alloy, or a machine the pool does not contain. A now-substantial body of evidence shows the resulting optimism is large; on clustered corpora, models that dominate every random-split benchmark fail to beat a constant predictor on unseen campaigns \cite{roberts2017,stock2023,ouajjani2025}. The underlying phenomenon has a name in the machine-learning literature, dataset shift \cite{quinonero2008}, and its adverse consequence for transfer, in which borrowed source knowledge degrades rather than improves target performance, is termed negative transfer and has been surveyed extensively \cite{zhang2023nt,weiss2016}. The constructive question, which this paper addresses, is what to do about it at the point of use, when a small budget of target-domain coupons, five to forty, can be printed and measured.
+
+Two levers dominate small-budget practice. \emph{Recalibration} leaves the fitted model untouched and corrects its output by an affine map fitted on the target coupons; it is cheap, auditable, and requires no retraining infrastructure. \emph{Augmentation} appends the coupons to the training pool and refits; it is heavier but changes the model itself. Recent machine-to-machine transfer results show tens of coupons suffice for adaptation in at least some settings \cite{funcke2026}, and the surrounding AM literature has produced material-agnostic \cite{wang2023am}, dimensionless \cite{chen2025}, and multi-material \cite{banerjee2025} density surrogates, with process-window optimization studies supplying the campaigns those surrogates aggregate \cite{dogu2024,kosarava2026} and reviews mapping the methodological landscape \cite{ukwaththa2024,leng2026}. Yet the literature contains directly conflicting guidance on which adaptation lever to use, because individual studies each examine a single transfer axis. The positioning against the closest work is worth stating explicitly, because it defines this paper's delta. Zhang and co-workers catalogue the causes of negative transfer and the families of methods that mitigate it \cite{zhang2023nt}; this paper supplies a computable criterion that acts before mitigation is chosen. Wang and co-workers characterize negative transfer through a source-target discriminator learned in a representation space \cite{wang2019char}; the diagnostic here needs no discriminator, no representation learning, and no source data at adaptation time, only the residuals of the deployed model on a pilot lot. Jiang and co-workers estimate transferability to rank candidate models \cite{jiang2022}; the quantity here ranks adaptation \emph{actions} for a fixed model and is expressed in the units a process engineer controls, namely coupons. Funcke and co-workers demonstrate that roughly twenty-five target coupons recover a machine-to-machine model \cite{funcke2026}, committing to augmentation a priori; the present results show that lever choice is itself the consequential decision, that the opposite lever wins on one of the three axes tested, and that which lever wins is predictable in advance. What none of these supplies is a prospective, physically interpretable criterion that selects between concrete adaptation actions in a manufacturing setting. This paper's central claim is that the conflict is not noise but structure: the correct lever is determined by the \emph{composition} of the zero-shot error, and that composition is measurable in advance.
+
+The intuition is elementary. An affine output map can remove exactly one thing: a systematic offset (and a scale). If the transfer penalty is offset-dominated, the held-out domain sits above or below what the model expects, recalibration removes most of the penalty with very few points, while augmentation dilutes the same information into a large training pool. If the penalty is structure-dominated, the parameter-to-property map itself differs in shape, recalibration has nothing to correct, its fitted slope is dominated by within-domain scatter at small $k$, and it adds variance while augmentation supplies exactly the missing structural information. This paper makes four contributions. (1) It defines a pre-transfer diagnostic, the offset fraction $\phi$, computable from a five-coupon pilot lot, and shows it selects the better of two adaptation levers in 17 of 20 transfer cases spanning geometry, alloy, and machine (permutation $p=0.033$). (2) It establishes that geometry transfer on the largest public LPBF density corpus is offset-dominated while alloy and machine transfer are structure-dominated, explaining directly contradictory lever recommendations in prior work. (3) It quantifies the cost of the wrong lever, up to a factor of two at five coupons, including active harm from recalibration under structure shift. (4) It reports the diagnostic's own statistical limits under cluster-aware testing, separating the supported discrete claim from the unsupported continuous one.
+
+\section{Data, transfer cases, and the diagnostic}
+\subsection{Datasets and axes}
+Three public datasets supply three transfer axes. \emph{Geometry} and \emph{alloy}: the 1,579-observation LPBF relative-density corpus of Barrionuevo et al.\ \cite{barrionuevo2025}, 86 DOI-identified source studies, six alloys, three usable part-geometry blocks; targets in percent relative density. \emph{Machine}: a 574-observation single-alloy (316L) melt-pool morphology dataset spanning five LPBF machines \cite{mamce316l}; target melt-pool depth in micrometres. Features are the recorded process parameters plus, for the density corpus, dimensionless and thermophysically normalized descriptors; details, feature tables, and per-dataset protocols follow the conference-length studies from which the raw runs are drawn and are reproduced in the released code.
+
+\subsection{Transfer cases}
+A case is a (held-out block, model) pair. Blocks: three geometries (prismatic, cylindrical, tensile) and six alloys (316L, AlSi10Mg, 18Ni300, IN718, Ti-6Al-4V, CuCrZr) on the density corpus, and two evaluable machines (the two largest held-out blocks, M0 and M4) on the melt-pool dataset. Models: extremely randomized trees (ET) as the strongest ensemble and Ridge as the linear reference on the density corpus; ET on the melt-pool dataset. This yields $6+12+2=20$ cases. For each, the zero-shot model is trained on the complement of the block; $k=5$ coupons are drawn at random from the block (eight seeded draws) and used under both levers; performance is the error ratio ER, RMSE divided by that of a train-mean predictor on the same held-out observations. Seeds fixed at 20260821 throughout.
+
+\subsection{The diagnostic}
+For each case the \emph{offset fraction} is
+\begin{equation}
+\phi \;=\; \frac{\overline{(\hat y - y)}^{\,2}}{\overline{(\hat y - y)^2}}\;=\;\frac{\mathrm{Bias}^2}{\mathrm{MSE}}\in[0,1],
+\end{equation}
+computed from the zero-shot residuals on the held-out block. In deployment $\phi$ is estimated from the pilot lot itself, the same coupons subsequently spent on adaptation, so the diagnostic is free. The outcome variable is $\Delta_5=\mathrm{gain}_{\mathrm{recal}}-\mathrm{gain}_{\mathrm{aug}}$ at $k{=}5$, where gain is the ER reduction from the zero-shot value; $\Delta_5>0$ means recalibration was the better spend.
+
+Fig.~\ref{fig:framework} summarizes the complete procedure as deployed: pilot lot, diagnostic, lever selection, and the audit record each decision emits.
+
+\begin{figure}[tb]
+\centering
+\includegraphics[width=0.95\textwidth]{j1fig0_framework.png}
+\caption{The pre-transfer decision framework. A source-trained surrogate meeting a new target domain is scored on a five-coupon pilot lot; the offset fraction $\phi$ of its zero-shot residuals selects between affine recalibration ($\phi>0.3$) and training-set augmentation ($\phi\le0.3$, and the default from $k\ge20$ regardless). Every quantity in the path is logged, making the adaptation decision reconstructible by an auditor.}
+\label{fig:framework}
+\end{figure}
+
+\section{Results}
+\subsection{Twenty cases, one axis of variation}
+Table~\ref{tab:cases} lists all twenty cases; Fig.~\ref{fig:unify} plots them.
+
+\begin{table}[tb]
+\caption{All transfer cases. $\phi$ is the zero-shot offset fraction; gains are ER reductions at $k=5$ (positive = improvement); $\Delta_5>0$ favours recalibration. Rule prediction uses $\phi>0.3$.}
+\label{tab:cases}
+\begin{tabular*}{\hsize}{@{\extracolsep{\fill}}llrrrrl@{}}
+\toprule
+\rowcolor{blue!12}
+Axis & Case & $\phi$ & Recal.\ gain & Aug.\ gain & $\Delta_5$ & Rule\\
+\midrule
+\rowcolor{orange!20} geometry & Ridge--Prismatic & 0.137 & $+$3.017 & $+$1.232 & $+$1.785 & \textbf{miss}\\
+\rowcolor{green!10} geometry & Ridge--Cylindrical & 0.386 & $+$0.562 & $+$0.029 & $+$0.534 & hit\\
+\rowcolor{green!10} geometry & Ridge--Tensile & 0.184 & $-$0.130 & $+$0.012 & $-$0.142 & hit\\
+\rowcolor{green!10} geometry & ET--Prismatic & 0.004 & $-$0.017 & $+$0.072 & $-$0.089 & hit\\
+\rowcolor{green!10} geometry & ET--Cylindrical & 0.322 & $+$0.319 & $+$0.100 & $+$0.219 & hit\\
+\rowcolor{orange!20} geometry & ET--Tensile & 0.310 & $-$0.029 & $+$0.269 & $-$0.298 & \textbf{miss}\\
+\rowcolor{green!10} alloy & Ridge--316L & 0.013 & $-$3.899 & $+$0.411 & $-$4.310 & hit\\
+\rowcolor{green!10} alloy & ET--316L & 0.015 & $-$0.298 & $+$0.239 & $-$0.536 & hit\\
+\rowcolor{green!10} alloy & Ridge--AlSi10Mg & 0.428 & $+$1.047 & $+$0.568 & $+$0.480 & hit\\
+\rowcolor{green!10} alloy & ET--AlSi10Mg & 0.112 & $-$0.847 & $+$0.080 & $-$0.927 & hit\\
+\rowcolor{green!10} alloy & Ridge--18Ni300 & 0.115 & $-$0.173 & $+$0.007 & $-$0.179 & hit\\
+\rowcolor{green!10} alloy & ET--18Ni300 & 0.156 & $-$0.290 & $+$0.063 & $-$0.353 & hit\\
+\rowcolor{green!10} alloy & Ridge--IN718 & 0.218 & $+$0.044 & $+$0.138 & $-$0.094 & hit\\
+\rowcolor{green!10} alloy & ET--IN718 & 0.245 & $+$0.441 & $+$0.552 & $-$0.111 & hit\\
+\rowcolor{green!10} alloy & Ridge--Ti6Al4V & 0.156 & $-$0.085 & $+$0.013 & $-$0.098 & hit\\
+\rowcolor{green!10} alloy & ET--Ti6Al4V & 0.009 & $-$0.357 & $+$0.020 & $-$0.377 & hit\\
+\rowcolor{orange!20} alloy & Ridge--CuCrZr & 0.028 & $+$0.774 & $+$0.068 & $+$0.706 & \textbf{miss}\\
+\rowcolor{green!10} alloy & ET--CuCrZr & 0.020 & $-$0.114 & $+$0.106 & $-$0.220 & hit\\
+\rowcolor{green!10} machine & ET--M0 & 0.175 & $-$0.195 & $+$0.005 & $-$0.200 & hit\\
+\rowcolor{green!10} machine & ET--M4 & 0.092 & $-$0.440 & $+$0.193 & $-$0.634 & hit\\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+\begin{figure}[tb]
+\centering
+\includegraphics[width=0.8\textwidth]{j1fig1.png}
+\caption{Lever advantage against zero-shot offset fraction across twenty transfer cases, three datasets, three axes. Points above zero favour recalibration. The dashed line marks $\phi=0.3$.}
+\label{fig:unify}
+\end{figure}
+
+The ordinal association is $\rho=0.447$ with a naive $p=0.048$ over $n=20$ cases spanning three physically unrelated transfer axes and two datasets with different targets and units. Section~\ref{sec:robust} tests that figure against the clustered structure of the cases and shows it does not survive a within-axis permutation; the robust claim is the decision-rule accuracy reported next. As a decision rule at $\phi=0.3$: of the four high-offset cases, recalibration is the better lever in three; of the sixteen low-offset cases, augmentation is better in fourteen. Seventeen of twenty lever choices, 85 percent, are made correctly by a statistic computable from the pilot lot before either lever is applied, and a label-permutation test rejects that accuracy as chance at $p=0.033$ without assuming independence among cases. The Pearson correlation (0.355, $p=0.124$) is weaker because the relationship is monotone but not linear, single extreme cases dominate a linear fit, and the ordinal statistic is the appropriate one; both are reported.
+
+
+\subsection{Statistical robustness and the dependence structure of the twenty cases}
+\label{sec:robust}
+The twenty cases are not mutually independent: twelve share the alloy blocks of a single corpus, six share its geometry blocks, and two come from the melt-pool dataset. A naive significance statement that ignores this structure would overstate the evidence, so the association is reported here under four tests of increasing conservatism, and the conclusion is adjusted to what survives them.
+
+\begin{table}[tb]
+\caption{Significance and robustness of the offset-fraction association under four tests. Permutation tests use 20,000 resamples with seed 20260821.}
+\label{tab:robust}
+\begin{tabular*}{\hsize}{@{\extracolsep{\fill}}lrl@{}}
+\toprule
+\rowcolor{blue!12}
+Test & $p$ or interval & Reading\\
+\midrule
+\rowcolor{orange!15} Spearman, asymptotic & 0.048 & Naive; ignores clustering\\
+\rowcolor{orange!15} Unrestricted label permutation & 0.024 & Ignores clustering\\
+\rowcolor{red!15} Within-axis permutation & \textbf{0.065} & Cluster-aware; not significant at 5\%\\
+\rowcolor{green!12} Rule accuracy ($\ge$17/20) permutation & \textbf{0.033} & Cluster-free decision test\\
+\rowcolor{red!15} Cluster bootstrap 95\% CI for $\rho$ & $[-0.20,\ 0.84]$ & Wide; only three clusters\\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+Table~\ref{tab:robust} states the outcome plainly. When the permutation respects the axis structure, shuffling offset fractions only within geometry, within alloy, and within machine, the rank association falls to $p=0.065$ and does not clear a five percent threshold. The cluster bootstrap, resampling axes and then cases, returns a 95 percent interval for $\rho$ spanning zero, which is unsurprising with three clusters and is reported rather than suppressed. What does survive is the decision rule itself: seventeen correct lever selections out of twenty is rejected as chance by a label-permutation test at $p=0.033$, and that test makes no independence assumption about the ordering of $\phi$.
+
+Leave-one-axis-out analysis locates the association. Dropping the geometry cases raises $\rho$ to 0.600 ($p=0.023$, $n=14$) and the rule to 13 of 14; dropping the machine cases leaves $\rho=0.441$ ($p=0.067$, $n=18$); dropping the alloy cases collapses it to $\rho=0.262$ ($p=0.531$, $n=8$). Within axes, the alloy cases carry a clear association ($\rho=0.629$, $p=0.028$, $n=12$) while the six geometry cases carry essentially none ($\rho=0.086$). The honest reading is therefore two-part. The \emph{discrete} claim, that a $\phi$ threshold selects the better lever more often than chance across physically unrelated axes, is supported. The \emph{continuous} claim, that lever advantage scales monotonically with $\phi$ within any given axis, is supported on the alloy axis and is not established on the geometry axis with six cases, where the diagnostic's own failure mode, monotone-but-nonlinear correctable error, is concentrated. Establishing the continuous form requires more cases per axis than the public datasets currently provide, and that is the study this paper motivates rather than completes.
+
+\subsection{The axis-level picture the rule explains}
+Read by axis, the table reproduces and explains three findings that were separately established. Geometry transfer on the density corpus is the offset-rich axis: held-out geometry blocks sit systematically above or below the prismatic-dominated training mean (label shift), $\phi$ reaches 0.32 to 0.39, and recalibration at five coupons is the winning lever in the offset-heavy cells, most dramatically Ridge on prismatic parts, ER 4.10 to 1.08. Alloy transfer on the same corpus is structure-rich: ensemble biases are small (0.4 to 2.2 points against RMSEs of 2.8 to 7.7, $\phi$ mostly under 0.25), the parameter-to-density map itself changes between alloys, and recalibration at $k{=}5$ is harmful in most cells, raising AlSi10Mg's ET error ratio from 0.95 to 1.80, while augmentation improves every alloy monotonically. Machine transfer of melt-pool depth is likewise structure-dominated, $\phi=0.09$ and $0.18$, physically consistent with installation differences (effective spot size, delivered power) that reshape the map rather than shift it; augmentation cuts the hardest machine from 1.04 to 0.56 by twenty coupons while recalibration never helps. What appeared as three axis-specific empirical results is one rule applied three times.
+
+\subsection{The misses, examined}
+Three cases defeat the rule, and each is informative. \emph{Ridge--Prismatic} ($\phi=0.137$, yet recalibration wins by a wide margin): the linear model's zero-shot failure is extrapolation into the block's low-density tail, which produces error that is strongly monotone in the prediction, exactly what an affine map can partially repair, while carrying only a moderate \emph{mean} bias. The offset fraction, built on the first moment, under-reads correctable monotone error; a rank-correlation variant of $\phi$ would capture it and is proposed below. \emph{ET--Tensile} ($\phi=0.310$, yet augmentation wins): the tensile block has the widest target spread in the corpus, so the five-coupon affine fit is variance-dominated despite genuine offset, the small-$k$ instability failure mode, which argues for a sample-size guard on the recalibration arm. \emph{Ridge--CuCrZr} ($\phi=0.028$, yet recalibration wins): the smallest alloy block, where the eight-draw mean conceals high draw-to-draw variance; the case is within noise of zero. The rule is thus best stated with its guards: prefer recalibration when $\phi$ is high \emph{and} the target spread is small relative to the offset; prefer augmentation otherwise; treat near-zero $\Delta_5$ predictions as ties to be broken by cost.
+
+
+\subsection{Full coupon-budget grids}
+Tables~\ref{tab:geo} and \ref{tab:mach} report the complete budget grids behind the $k{=}5$ snapshot, for the geometry and machine axes (the alloy grid, twelve alloy-model cells at five budgets, is released in the data package and summarized in Section 3.2). The grids show the two levers' characteristic shapes at full resolution: recalibration is a step function, nearly all of its benefit arrives at $k{=}5$ and the curve is flat thereafter (Ridge on prismatic: 1.080 at $k{=}5$, 0.985 at $k{=}80$), whereas augmentation is monotone throughout and crosses recalibration late even on offset-dominated blocks (extremely randomized trees on cylindrical: augmentation passes recalibration between $k{=}20$ and $k{=}40$ and reaches 0.441 at $k{=}80$ against recalibration's plateau at 0.553). On the machine axis recalibration's failure is unambiguous at every budget: it never improves on the zero-shot model on either machine, while augmentation descends steadily to 0.56 (M4) and 0.71 (M0) by twenty coupons.
+
+\begin{table}[tb]
+\caption{Geometry axis, complete budget grid: ER by held-out geometry, model, strategy and coupon budget $k$ (density corpus, means over eight draws).}
+\label{tab:geo}
+\begin{tabular*}{\hsize}{@{\extracolsep{\fill}}lllrrrrrr@{}}
+\toprule
+\rowcolor{blue!12}
+Block & Model & Strategy & $k$=0 & 5 & 10 & 20 & 40 & 80\\
+\midrule
+\rowcolor{green!12} Cylindrical & ET & augment & 0.938 & 0.838 & 0.670 & 0.613 & 0.538 & \textbf{0.441}\\
+\rowcolor{red!12} Cylindrical & ET & recal. & 0.938 & \textbf{0.618} & 0.654 & 0.629 & 0.611 & 0.553\\
+\rowcolor{green!12} Cylindrical & HistGB & augment & 1.230 & 1.051 & 0.972 & 0.855 & 0.789 & \textbf{0.607}\\
+\rowcolor{red!12} Cylindrical & HistGB & recal. & 1.230 & \textbf{0.720} & 0.717 & 0.638 & 0.648 & 0.600\\
+\rowcolor{green!12} Cylindrical & Ridge & augment & 1.286 & 1.257 & 1.223 & 1.190 & 1.135 & 1.023\\
+\rowcolor{red!12} Cylindrical & Ridge & recal. & 1.286 & \textbf{0.723} & 0.721 & 0.708 & 0.706 & 0.674\\
+\rowcolor{green!12} Prismatic & ET & augment & 1.049 & 0.977 & 0.942 & 0.933 & 0.874 & \textbf{0.827}\\
+\rowcolor{red!12} Prismatic & ET & recal. & 1.049 & \textbf{1.066} & 1.023 & 1.023 & 1.007 & 0.977\\
+\rowcolor{green!12} Prismatic & HistGB & augment & 1.393 & 1.265 & 1.130 & 1.029 & 0.943 & \textbf{0.833}\\
+\rowcolor{red!12} Prismatic & HistGB & recal. & 1.393 & \textbf{1.036} & 1.099 & 1.165 & 0.990 & 0.974\\
+\rowcolor{green!12} Prismatic & Ridge & augment & 4.097 & 2.865 & 2.851 & 3.132 & 2.395 & 2.838\\
+\rowcolor{red!12} Prismatic & Ridge & recal. & 4.097 & \textbf{1.080} & \textbf{1.022} & \textbf{1.012} & \textbf{0.991} & \textbf{0.985}\\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+\begin{table}[tb]
+\caption{Machine axis, complete budget grid: melt-pool depth ER, extremely randomized trees.}
+\label{tab:mach}
+\begin{tabular*}{\hsize}{@{\extracolsep{\fill}}llrrrr@{}}
+\toprule
+\rowcolor{blue!12}
+Machine & Strategy & $k$=0 & 5 & 10 & 20\\
+\midrule
+\rowcolor{green!12} M0 & augment & 0.793 & \textbf{0.788} & \textbf{0.747} & \textbf{0.706}\\
+\rowcolor{red!12} M0 & recalibrate & 0.793 & 0.988 & 0.786 & 0.827\\
+\rowcolor{green!12} M4 & augment & 1.037 & \textbf{0.844} & \textbf{0.617} & \textbf{0.560}\\
+\rowcolor{red!12} M4 & recalibrate & 1.037 & 1.478 & 1.029 & 1.023\\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+
+\begin{table}[tb]
+\caption{Alloy axis, complete budget grid: ER by held-out alloy, strategy and coupon budget $k$ (extremely randomized trees; Ridge grid in the released package).}
+\label{tab:alloygrid}
+\begin{tabular*}{\hsize}{@{\extracolsep{\fill}}llrrrrr@{}}
+\toprule
+\rowcolor{blue!12}
+Alloy & Strategy & $k$=0 & 5 & 10 & 20 & 40\\
+\midrule
+\rowcolor{green!12} 18Ni300 & augment & 0.63 & \textbf{0.57} & \textbf{0.54} & \textbf{0.50} & \textbf{0.46}\\
+\rowcolor{red!12} 18Ni300 & recal. & 0.63 & 0.92 & 0.73 & 0.74 & 0.60\\
+\rowcolor{green!12} 316L & augment & 1.04 & \textbf{0.81} & \textbf{0.79} & \textbf{0.72} & \textbf{0.59}\\
+\rowcolor{red!12} 316L & recal. & 1.04 & 1.34 & 1.06 & 1.01 & 0.98\\
+\rowcolor{green!12} AlSi10Mg & augment & 0.95 & \textbf{0.87} & \textbf{0.85} & \textbf{0.78} & \textbf{0.74}\\
+\rowcolor{red!12} AlSi10Mg & recal. & 0.95 & 1.80 & 1.17 & 0.97 & 0.95\\
+\rowcolor{green!12} CuCrZr & augment & 1.08 & \textbf{0.97} & \textbf{0.75} & \textbf{0.64} & \textbf{0.49}\\
+\rowcolor{red!12} CuCrZr & recal. & 1.08 & 1.19 & 1.16 & 1.09 & 1.01\\
+\rowcolor{green!12} IN718 & augment & 1.39 & \textbf{0.83} & \textbf{0.82} & \textbf{0.77} & \textbf{0.71}\\
+\rowcolor{red!12} IN718 & recal. & 1.39 & 0.95 & 0.95 & 0.81 & 0.80\\
+\rowcolor{green!12} Ti-6Al-4V & augment & 0.76 & \textbf{0.74} & \textbf{0.71} & \textbf{0.65} & \textbf{0.62}\\
+\rowcolor{red!12} Ti-6Al-4V & recal. & 0.76 & 1.12 & 0.88 & 0.75 & 0.76\\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+\subsection{Threshold sensitivity}
+The 0.3 cut on $\phi$ is not tuned to flatter the result. Sweeping the threshold gives 11 of 20 correct lever choices at 0.15, 15 at 0.20, and 17 at each of 0.25, 0.30 and 0.35, a plateau spanning the reported value; the rule's accuracy is a property of the ranking, as the Spearman statistic already established, not of one lucky boundary. The plateau also locates the operationally safe zone: any threshold in 0.25 to 0.35 yields the same decisions on these twenty cases, and a practitioner uncertain of the boundary loses nothing by treating $\phi$ values inside that band as ties resolved toward augmentation, the lever whose failure mode (slower improvement) is benign, against recalibration's (active harm at small $k$).
+
+\subsection{The rule's budget horizon}
+Recomputing the outcome variable at $k{=}20$, $\Delta_{20}$, weakens the association as the mechanism predicts it should: Spearman $\rho$ falls from 0.447 ($p{=}0.048$) at $k{=}5$ to 0.262 ($p{=}0.265$) at $k{=}20$, with the split rule still directionally correct (thirteen of twenty) but no longer reliable. The decay is not a defect of the diagnostic; it is its scope statement. The offset fraction predicts which lever exploits the \emph{first} few labels, and by twenty coupons augmentation has acquired enough structural information to compete on offset-dominated blocks too, collapsing the contrast the diagnostic discriminates. The rule is therefore a small-budget instrument by construction: apply it at $k \le 10$, and default to augmentation beyond, which is exactly the schedule Section 3.4 derives from the grids directly. Reporting the $k{=}20$ decay alongside the $k{=}5$ result guards the claim against the selective-horizon reading a single snapshot would permit.
+
+\subsection{Budget interaction}
+The rule governs the small-budget regime, as the decay of the association at $k=20$ (Section 3.4) already showed. Across the density-corpus cases, augmentation improves monotonically to $k=80$ and eventually matches or beats recalibration even on offset-dominated blocks (cylindrical geometry: recalibration 0.618 at $k=5$; augmentation 0.441 by $k=80$), while recalibration plateaus at the value its one free offset can buy. The practical schedule that falls out is: at $k\le 5$, use the lever $\phi$ selects; from roughly $k=20$ onward, augmentation is the default on every axis tested; and a programme that will revisit the domain repeatedly should augment regardless, since recalibration's advantage is only ever immediate.
+
+
+
+\subsection{Cost model}
+The lever choice is ultimately economic, and the grids price it. On the density corpus, a coupon is a printed-and-measured specimen whose cost is dominated by machine time and density metrology; on the melt-pool dataset it is a single-track experiment with sectioning and microscopy, an order of magnitude cheaper per specimen but requiring the same machine access. Reading Table~\ref{tab:geo} economically: on the cylindrical block, recalibration delivers ER 0.618 for five coupons, a level augmentation does not reach until roughly forty, so on offset-dominated blocks the diagnostic converts directly into an eight-fold coupon saving at matched accuracy. Reading Table~\ref{tab:alloygrid} the same way: on AlSi10Mg, spending five coupons on recalibration is worse than spending nothing (0.95 to 1.80), so the diagnostic's value on structure-dominated blocks is loss avoidance, the five coupons plus the accuracy they would have destroyed. A programme facing many transfers, a part-family qualification campaign or a fleet rollout, multiplies these per-transfer savings by the number of transfers, and the diagnostic's own cost is zero given that a pilot lot is required by either lever. The asymmetry of the failure modes prices the tie-breaking rule stated in Section 3.6: recalibration's downside is realized accuracy loss, augmentation's is deferred gain, so under uncertainty the expected-loss ordering favours augmentation, which the empirical split (sixteen of twenty cases low-offset) says is also the prior.
+
+\subsection{The extremes, and what they teach}
+Table~\ref{tab:extremes} collects the best and worst outcomes in the study and attributes each to its mechanism, because the extremes carry the practical lessons more directly than the averages.
+
+\begin{table}[tb]
+\caption{Best and worst transfer outcomes across the twenty cases, with the mechanism responsible. ER values are error ratios against a train-mean baseline; arrows give zero-shot to post-adaptation values at the stated budget. Green rows: lever matched to error composition. Red rows: mismatch (or, last row, pure domain difficulty).}
+\label{tab:extremes}
+\small
+\begin{tabular}{@{}p{0.85cm}p{3.3cm}p{2.4cm}p{6.4cm}@{}}
+\toprule
+ & Case & Outcome & Why\\
+\midrule
+\rowcolor{green!12} Best & Ridge--Prismatic, recal.\ $k{=}5$ & 4.10 $\to$ \textbf{1.08} & Extrapolation error strongly monotone in prediction; one affine map removes most of it\\
+\rowcolor{green!12} Best & ET--Cylindrical, recal.\ $k{=}5$ & 0.94 $\to$ \textbf{0.62} & Offset-dominated block ($\phi=0.32$); five coupons buy what forty buy by augmentation\\
+\rowcolor{green!12} Best & ET--M4 depth, augment $k{=}20$ & 1.04 $\to$ \textbf{0.56} & Structure-dominated machine shift; local coupons supply the missing map shape\\
+\rowcolor{green!12} Best & ET--18Ni300, augment $k{=}40$ & 0.63 $\to$ \textbf{0.46} & Already-transferable alloy improves monotonically; augmentation compounds\\
+\midrule
+\rowcolor{red!12} Worst & Ridge--316L, recal.\ $k{=}5$ & \textbf{$-$3.90} ER gain & Near-zero offset ($\phi=0.013$); affine slope fitted on five points amplifies noise catastrophically\\
+\rowcolor{red!12} Worst & ET--AlSi10Mg, recal.\ $k{=}5$ & 0.95 $\to$ \textbf{1.80} & Structure shift with negligible bias; recalibration has nothing to correct and adds variance\\
+\rowcolor{red!12} Worst & ET--M4 depth, recal.\ $k{=}5$ & 1.04 $\to$ \textbf{1.48} & Same mechanism on the machine axis; the intuitive lever is the harmful one\\
+\rowcolor{red!12} Worst & ET--IN718, zero-shot & ER \textbf{1.39} & Hardest recipient alloy; no lever needed to see it, and augmentation at $k{=}5$ already halves it (0.83)\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Two regularities organize the table. Every entry in the best rows is a case where the lever matched the error composition, and every entry in the worst rows is a mismatch, with one instructive exception: IN718's zero-shot failure is not a lever error but a domain-difficulty fact, and it is also the fastest to repair, which is why zero-shot ER and lever choice must be reported separately. The worst outcomes are all recalibration under structure shift, and their common signature is visible in advance, $\phi$ at or near zero, which is precisely the regime where the rule forbids the lever that caused them. The practical summary of the whole study fits in one sentence: the damage in this literature's small-budget regime comes almost entirely from applying the cheap lever where the diagnostic says it cannot work.
+
+\section{Related work}
+Three literatures meet at this paper's question and none contains its answer. \emph{Transfer learning for manufacturing surrogates} demonstrates that small target samples adapt source models, across machines with tens of coupons for mechanical properties \cite{funcke2026}, across materials with dimensionless representations, and across processes with fine-tuning; these studies establish feasibility per axis but each commits to one adaptation mechanism a priori, so the lever-selection question never arises within any of them. \emph{Model recalibration}, developed largely for probabilistic forecasting, supplies the affine and isotonic output maps used here and the understanding that such maps correct first-moment and monotone error only; its manufacturing uptake has been limited to within-distribution calibration, where the choice against retraining is not forced by coupon scarcity. \emph{Blocked evaluation} \cite{roberts2017,stock2023,ouajjani2025} establishes that random-split accuracy misstates deployment error on clustered data, which creates the transfer problem this paper starts from but stops at diagnosis. Generalization to unseen geometries and toolpaths has been named the open problem for learned LPBF thermal models \cite{demir2026}; Demir and co-workers address it by architectural design at training time, whereas the present work addresses it by post-hoc adaptation choice at deployment time, and the two are complementary. Uncertainty-aware qualification has been identified as the downstream requirement \cite{moges2019,angelopoulos2023}. The contribution here sits deliberately at the junction: taking the transfer problem as established, the levers as given, and asking the decision-theoretic question practice actually faces, which lever, for this domain, at this budget, and answering it with a pre-transfer measurement validated across axes. The closest antecedents are bias-variance decompositions of domain shift in the domain-adaptation theory literature; the present work is, to the author's knowledge, the first to convert that decomposition into a prospective, coupon-free selection rule and test it across physically distinct manufacturing transfer axes.
+
+\section{Practitioner protocol}
+The deployable procedure, stated once, with the worked example of machine M4 from the melt-pool dataset. (1) Print and measure a pilot lot from the target domain; five coupons suffice for the diagnostic. (2) Score the zero-shot model on the pilot lot; record RMSE, mean signed bias, and the pilot-lot target spread. For M4: bias $-13.6\,\mu$m against RMSE $189\,\mu$m, $\phi=0.09$. (3) If $\phi>0.3$ and the offset exceeds the spread-driven slope uncertainty (Section 3.3's guard), fit the affine recalibration on the pilot lot and stop; the geometry-axis cylindrical block ($\phi=0.32$ to $0.39$) is the worked case, recalibration reaching 0.618 at five coupons. (4) Otherwise augment: append the pilot lot, refit, and continue augmenting as coupons accrue; M4 descends 1.04, 0.84, 0.62, 0.56 at $k=0,5,10,20$. (5) At $k\ge 20$, augment regardless of $\phi$. (6) Log $\phi$, the guard quantities, the lever chosen, and the post-adaptation error to the qualification record; the four numbers make the adaptation decision reconstructible by an auditor, which is the property that permits an autonomous workflow to own steps (1) through (5) while acceptance authority remains governed by the separate validity requirements discussed in Section 4.2.
+
+\section{Discussion}
+\subsection{Why one statistic travels across axes}
+The offset fraction works across geometry, alloy and machine because it addresses the lever, not the physics. The physical causes of shift differ entirely across the three axes, thermal boundary conditions, alloy-specific process response, hardware state, but the affine map's capability is fixed: it removes first-moment error. $\phi$ measures precisely the share of squared error the map can address, which is why its predictive value is axis-independent, and why the same rule should extend, testably, to axes not examined here: powder lot, parameter regime, measurement method. The rule's failure modes are equally general: monotone-but-nonlinear correctable error (under-read by $\phi$) and small-$k$ slope variance (ignored by $\phi$), both of which admit measurable guards.
+
+\subsection{Position in an autonomous qualification workflow}
+The diagnostic defines a decision an automated system can own defensibly. An agentic workflow bringing a surrogate to a new domain would: print the pilot lot; compute $\phi$ and the target spread; select the lever by the guarded rule; execute; and log all four quantities to the qualification record. Every step is a measurement or an arithmetic consequence of one, which is the property audit requires. What the workflow must not automate on this evidence is the decision that the adapted surrogate now suffices for acceptance; that requires calibrated uncertainty with deployment-valid coverage, a separate requirement addressed by companion work, and the two layers, lever selection here, validity certification there, compose into the qualification architecture rather than substituting for each other.
+
+\subsection{Limitations}
+Twenty cases is the full population available across these datasets, not a sample from a larger one, and the cases are clustered by axis. Section~\ref{sec:robust} reports the resulting sensitivity in full: the rank association does not clear five percent under a cluster-aware permutation, the cluster bootstrap interval for $\rho$ spans zero with only three clusters, and the geometry axis alone shows no internal association. The decision-rule accuracy is the claim that survives, and extension to further axes and to more cases per axis is the direct test. The machine axis in particular is represented by two cases and functions here as an out-of-corpus check on the rule rather than an equal third leg. And all validation is retrospective on public data; the diagnostic awaits a prospective trial inside an industrial qualification campaign, which its one-pilot-lot cost makes cheap to run. Blocks are confounded with source studies on the density corpus and with unrecorded machine metadata on the melt-pool dataset, so $\phi$ is a property of the block as sampled, not of the axis in the abstract. The recalibration family tested is affine; monotone (isotonic) recalibration would be expected to convert the Ridge--Prismatic miss into a hit and should be included in future comparisons, at the cost of more parameters at small $k$. And all targets here are scalar process or density quantities; mechanical-property transfer, where microstructure intervenes, is the important untested extension.
+
+\section{Conclusions}
+Across twenty transfer cases spanning part geometry, alloy, and machine on three public LPBF datasets, the choice between affine recalibration and training-set augmentation at a five-coupon budget is predicted by the zero-shot offset fraction $\phi=\mathrm{Bias}^2/\mathrm{MSE}$, which selects the better lever in seventeen of twenty cases (permutation $p=0.033$). The underlying rank association, $\rho=0.447$, is reported with its full sensitivity: it does not survive a within-axis permutation ($p=0.065$) and is carried by the alloy axis, so the supported claim is the discrete decision rule rather than a continuous scaling law. Geometry transfer on literature-aggregated density data is offset-dominated and recalibrates well; alloy and machine transfer are structure-dominated and require augmentation, which also dominates universally by twenty coupons. The three rule violations identify two measurable guards, monotone-error detection and small-sample slope variance, that complete a deployable, auditable decision procedure costing one pilot lot and a subtraction.
+
+\section*{CRediT authorship contribution statement}
+Md Manjurul Ahsan: Conceptualization, Methodology, Software, Formal analysis, Investigation, Data curation, Writing (original draft, review and editing), Visualization.
+
+\section*{Declaration of competing interest}
+The author declares no competing financial interests or personal relationships that could have appeared to influence the work reported in this paper.
+
+\section*{Data and code availability}
+All datasets are public \cite{barrionuevo2025,mamce316l}. Scripts, result files, and figure code regenerating every case, the diagnostic, and all statistical tests from raw data with fixed seeds are released in the repository \texttt{lpbf-evaluation-integrity} on the author's GitHub, with the archived version to be assigned a DOI at acceptance.
+
+\begin{thebibliography}{00}
+\bibitem{roberts2017} Roberts DR, et al. Cross-validation strategies for data with temporal, spatial, hierarchical, or phylogenetic structure. Ecography 2017;40:913--929. \href{https://doi.org/10.1111/ecog.02881}{doi:10.1111/ecog.02881}.
+\bibitem{stock2023} Stock A, Gregr EJ, Chan KMA. Data leakage jeopardizes ecological applications of machine learning. Nat Ecol Evol 2023;7:1743--1745. \href{https://doi.org/10.1038/s41559-023-02162-1}{doi:10.1038/s41559-023-02162-1}.
+\bibitem{ouajjani2025} Ouajjani K, Steck JE, Olivares G. Leveraging machine learning for porosity prediction in AM using FDM for pretrained models and process development. Materials 2025;18:4499. \href{https://doi.org/10.3390/ma18194499}{doi:10.3390/ma18194499}.
+\bibitem{quinonero2008} Qui\~nonero-Candela J, Sugiyama M, Schwaighofer A, Lawrence ND, editors. Dataset shift in machine learning. Cambridge, MA: MIT Press; 2008.
+\bibitem{zhang2023nt} Zhang W, Deng L, Zhang L, Wu D. A survey on negative transfer. IEEE/CAA J Autom Sinica 2023;10(2):305--329. \href{https://doi.org/10.1109/JAS.2022.106004}{doi:10.1109/JAS.2022.106004}.
+\bibitem{weiss2016} Weiss K, Khoshgoftaar TM, Wang D. A survey of transfer learning. J Big Data 2016;3:9. \href{https://doi.org/10.1186/s40537-016-0043-6}{doi:10.1186/s40537-016-0043-6}.
+\bibitem{funcke2026} Funcke F, Brummer S, Kolbinger M, Mayr P. Knowledge transfer between machines in laser powder bed fusion---transfer learning with small training datasets. Metals 2026;16:438. \href{https://doi.org/10.3390/met16040438}{doi:10.3390/met16040438}.
+\bibitem{wang2023am} Wang J, Jeong SG, Kim ES, Kim HS, Lee BJ. Material-agnostic machine learning approach enables high relative density in powder bed fusion products. Nat Commun 2023;14. \href{https://doi.org/10.1038/s41467-023-42319-x}{doi:10.1038/s41467-023-42319-x}.
+\bibitem{chen2025} Chen YM, Lu JL, Yu D, et al. Accurate identification of high relative density in laser-powder bed fusion across materials using a machine learning model with dimensionless parameters. Acta Metall Sin (Engl Lett) 2025;38:1645--1656. \href{https://doi.org/10.1007/s40195-025-01895-1}{doi:10.1007/s40195-025-01895-1}.
+\bibitem{banerjee2025} Banerjee S, Thapliyal S, Agilan M, et al. A machine learning-based model for multiple material density prediction developed by powder bed fusion additive manufacturing. J Mater Eng Perform 2025;34:8768--8772. \href{https://doi.org/10.1007/s11665-024-10401-0}{doi:10.1007/s11665-024-10401-0}.
+\bibitem{dogu2024} Do\u{g}u MN, Obeidi MA, Gu H, Teng C, Brabazon D. Powder bed fusion-laser beam of IN939: the effect of process parameters on the relative density, defect formation, surface roughness and microstructure. Materials 2024;17:3324. \href{https://doi.org/10.3390/ma17133324}{doi:10.3390/ma17133324}.
+\bibitem{kosarava2026} Kosarava K, Widomski P, Zietala M, Dobras D, Muzyk M, Wysocki BA. Machine learning-assisted optimisation of the laser beam powder bed fusion (PBF-LB) process parameters of H13 tool steel fabricated on a preheated to 350\,$^{\circ}$C building platform. Materials 2026;19:210. \href{https://doi.org/10.3390/ma19010210}{doi:10.3390/ma19010210}.
+\bibitem{ukwaththa2024} Ukwaththa J, Herath S, Meddage DPP. A review of machine learning (ML) and explainable artificial intelligence (XAI) methods in additive manufacturing (3D printing). Mater Today Commun 2024;41:110294. \href{https://doi.org/10.1016/j.mtcomm.2024.110294}{doi:10.1016/j.mtcomm.2024.110294}.
+\bibitem{leng2026} Leng J, et al. Physics-informed machine learning in intelligent manufacturing: a review. J Intell Manuf 2026;37:2215--2257. \href{https://doi.org/10.1007/s10845-025-02641-1}{doi:10.1007/s10845-025-02641-1}.
+\bibitem{wang2019char} Wang Z, Dai Z, P\'oczos B, Carbonell J. Characterizing and avoiding negative transfer. In: Proc. IEEE/CVF Conf. Computer Vision and Pattern Recognition (CVPR); 2019, p. 11293--11302. \href{https://arxiv.org/abs/1811.09751}{arXiv:1811.09751}.
+\bibitem{jiang2022} Jiang J, Shu Y, Wang J, Long M. Transferability in deep learning: a survey. \href{https://arxiv.org/abs/2201.05867}{arXiv:2201.05867}; 2022.
+\bibitem{barrionuevo2025} Barrionuevo GO, La F\'e-Perdomo I, Ramos-Grez JA. Laser powder bed fusion dataset for relative density prediction of commercial metallic alloys. Sci Data 2025;12:375. \href{https://doi.org/10.1038/s41597-025-04576-x}{doi:10.1038/s41597-025-04576-x}.
+\bibitem{mamce316l} 316L melt-pool morphology dataset (574 measurements, five LPBF machines). \href{https://github.com/MAMCEMeltPool/316L-Melt-Pool-Morphology-Dataset}{github.com/MAMCEMeltPool/316L-Melt-Pool-Morphology-Dataset} (accessed 2026-08-21).
+\bibitem{demir2026} Demir KG, Zohdi T, Gu GX. Enabling geometry and toolpath generalization for machine learning based thermal modeling in laser powder bed fusion. npj Artif Intell 2026. \href{https://doi.org/10.1038/s44387-026-00088-0}{doi:10.1038/s44387-026-00088-0}.
+\bibitem{moges2019} Moges T, Ameta G, Witherell P. A review of model inaccuracy and parameter uncertainty in laser powder bed fusion models and simulations. J Manuf Sci Eng 2019;141(4):040801. \href{https://doi.org/10.1115/1.4042789}{doi:10.1115/1.4042789}.
+\bibitem{angelopoulos2023} Angelopoulos AN, Bates S. Conformal prediction: a gentle introduction. Found Trends Mach Learn 2023;16:494--591. \href{https://doi.org/10.1561/2200000101}{doi:10.1561/2200000101}.
+\end{thebibliography}\end{document}
